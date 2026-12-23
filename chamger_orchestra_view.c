@@ -1,6 +1,6 @@
 /*
  * Optional Chamber Orchestra ViewBundle accelerator. Distributed under the
- * same MIT license as the bundle. No request-specific state is retained.
+ * same MIT license as the bundle. Mapping plans expire at PHP request shutdown.
  */
 #ifdef HAVE_CONFIG_H
 # include "config.h"
@@ -97,22 +97,70 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_map_json, 0, 3, IS_STRING, 1)
     ZEND_ARG_TYPE_INFO(0, fields, IS_ARRAY, 0)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_map_chunk, 0, 5, IS_STRING, 1)
+    ZEND_ARG_TYPE_INFO(0, sources, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, viewClass, IS_STRING, 0)
+    ZEND_ARG_TYPE_INFO(0, fields, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, first, _IS_BOOL, 0)
+    ZEND_ARG_TYPE_INFO(0, last, _IS_BOOL, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_rows, 0, 5, IS_STRING, 1)
+    ZEND_ARG_TYPE_INFO(0, rows, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, fields, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, numeric, _IS_BOOL, 0)
+    ZEND_ARG_TYPE_INFO(0, first, _IS_BOOL, 0)
+    ZEND_ARG_TYPE_INFO(0, last, _IS_BOOL, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_pdo_rows, 0, 3, IS_STRING, 1)
+    ZEND_ARG_OBJ_INFO(0, statement, PDOStatement, 0)
+    ZEND_ARG_TYPE_INFO(0, fields, IS_ARRAY, 0)
+    ZEND_ARG_TYPE_INFO(0, maxRows, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
 static const zend_function_entry chamger_orchestra_view_functions[] = {
+    PHP_FE(chamger_orchestra_view_try_pdo, arginfo_pdo_rows)
+    PHP_FE(chamger_orchestra_view_try_rows, arginfo_rows)
     PHP_FE(chamger_orchestra_view_try_bind, arginfo_chamger_orchestra_view_try_bind)
     PHP_FE(chamger_orchestra_view_try_bind_many, arginfo_bind_many)
     PHP_FE(chamger_orchestra_view_try_normalize, arginfo_normalize)
     PHP_FE(chamger_orchestra_view_try_json, arginfo_json)
     PHP_FE(chamger_orchestra_view_try_map_json, arginfo_map_json)
+    PHP_FE(chamger_orchestra_view_try_map_chunk, arginfo_map_chunk)
     PHP_FE_END
 };
+
+ZEND_DECLARE_MODULE_GLOBALS(chamger_orchestra_view)
+
+static PHP_RINIT_FUNCTION(chamger_orchestra_view)
+{
+#if defined(ZTS) && defined(COMPILE_DL_CHAMGER_ORCHESTRA_VIEW)
+    ZEND_TSRMLS_CACHE_UPDATE();
+#endif
+    memset(VIEW_G(plans), 0, sizeof(VIEW_G(plans)));
+    VIEW_G(next) = 0;
+    return SUCCESS;
+}
+
+static PHP_RSHUTDOWN_FUNCTION(chamger_orchestra_view)
+{
+    view_release_plans();
+    return SUCCESS;
+}
 
 zend_module_entry chamger_orchestra_view_module_entry = {
     STANDARD_MODULE_HEADER,
     "chamger_orchestra_view",
     chamger_orchestra_view_functions,
-    NULL, NULL, NULL, NULL, NULL,
-    "0.3.0",
-    STANDARD_MODULE_PROPERTIES
+    NULL, NULL,
+    PHP_RINIT(chamger_orchestra_view),
+    PHP_RSHUTDOWN(chamger_orchestra_view),
+    NULL,
+    "0.4.0",
+    PHP_MODULE_GLOBALS(chamger_orchestra_view),
+    NULL, NULL, NULL,
+    STANDARD_MODULE_PROPERTIES_EX
 };
 
 #ifdef COMPILE_DL_CHAMGER_ORCHESTRA_VIEW

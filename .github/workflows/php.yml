@@ -1,0 +1,42 @@
+name: Native View
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.5", "8.6"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite
+          tools: composer:v2
+          coverage: none
+      - name: Validate PIE manifest
+        run: composer validate --strict
+      - name: Build and verify module version
+        run: |
+          phpize
+          ./configure --enable-chamger_orchestra_view --with-php-config="$(command -v php-config)"
+          make -j2
+          php -d extension="$PWD/modules/chamger_orchestra_view.so" --ri chamger_orchestra_view
+          php -d extension="$PWD/modules/chamger_orchestra_view.so" -r '
+            $package = simplexml_load_file("package.xml");
+            $version = phpversion("chamger_orchestra_view");
+            exit($version && $version === (string) $package->version->release && $version === (string) $package->version->api ? 0 : 1);'
+      - name: Run every PHPT including PDO SQLite
+        run: |
+          set -o pipefail
+          NO_INTERACTION=1 REPORT_EXIT_STATUS=1 make test TESTS=tests | tee test.log
+          grep -Eq '^Tests skipped +: +0 ' test.log
+          grep -Eq '^Tests failed +: +0 ' test.log

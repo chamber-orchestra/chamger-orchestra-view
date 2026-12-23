@@ -1,20 +1,107 @@
-# chamger_orchestra_view 0.3.0
+# chamger_orchestra_view 0.4.0
 
-An optional, experimental PHP 8.6 extension for ViewBundle. Normal Composer installs
-use the PHP implementation. Loading the extension opts a process into native
-binding. This replaces the experimental `chamber_view` module.
-Replace the old extension directive when upgrading. The Symfony extension alias
-remains `chamber_orchestra_view`. The JSON path requires an explicit opt-in.
+Stable optional PHP extension for [ViewBundle](https://github.com/chamber-orchestra/view-bundle/tree/8.2).
+It accelerates binding, projection, flat rows and streaming JSON on PHP 8.5 and 8.6.
+The bundle also works without the module. Loading the module enables eligible
+bindings. Direct JSON for View objects requires an explicit opt-in.
 
-See [Distribution and installation](PACKAGING.md) for PIE and local PECL
-installation. The standalone package name is `chamber-orchestra/chamger-orchestra-view`.
-Use the [ViewBundle](https://github.com/chamber-orchestra/view-bundle)
-integration matching this release. Exported functions require trusted mapping
-metadata and are internal to the integration.
+## Installation
+
+Use ViewBundle 8.2.3 or later in the 8.2 series for the complete integration.
+Install the bundle with Composer in the application and the extension with PIE
+in each target runtime.
+
+```sh
+composer require 'chamber-orchestra/view-bundle:^8.2.3'
+```
+
+### Install with PIE
+
+Install [PIE](https://php.github.io/pie/) and the development tools for the target PHP installation
+(`phpize`, `php-config`, a C compiler, make, autoconf, libtool and unzip). Run these commands in the
+same environment as the PHP process that serves the application.
+
+```sh
+php -v
+php-config --version
+pie install chamber-orchestra/chamger-orchestra-view:0.4.0
+php --ri chamger_orchestra_view
+php -r 'echo phpversion("chamger_orchestra_view") ?: "not loaded", PHP_EOL;'
+```
+
+The last command should print `0.4.0`. The spelling **chamger** is intentional
+in the [PIE package](https://packagist.org/packages/chamber-orchestra/chamger-orchestra-view)
+and the PHP module. The Symfony configuration key remains `chamber_orchestra_view`.
+
+Build separately for each PHP version, CPU architecture and thread safety mode.
+If you manage INI files yourself, add `--skip-enable-extension` to the PIE install
+command and enable `extension=chamger_orchestra_view.so` once in the target PHP
+configuration. Check `php --ini` for the CLI configuration. PHP-FPM may use a
+different configuration directory. Reload PHP-FPM and restart long-running workers
+after installing or upgrading. Verify the module version in the serving process too.
+
+For a source build, see [Build and test](#build-and-test). For the local
+PECL archive and release process, see [Packaging](PACKAGING.md).
+Replace any legacy `chamber_view` directive. The exported functions expect
+trusted mapping metadata and are internal to the ViewBundle integration.
+
+## Compatibility
+
+Direct PDO reads require PHP 8.5.12 or later and PDO headers at build time.
+On 8.5.0–8.5.11 the bundle reads rows in PHP and can still encode each batch in C.
+Version 0.3.0 remains compatible with PHP 8.6 and uses PHP for stream framing.
+No FFI is required.
+
+For the bundle's fixed JSON_HEX flags, scalar encoding writes integers, booleans
+and eligible UTF-8 strings of up to 4096 bytes directly into the response buffer.
+The encoder checks canonical UTF-8, rejects surrogate code points and emits
+surrogate pairs for supplementary characters. It commits the string length only
+after validation. It may reserve up to 24 KiB plus two quotes beyond the current
+output length to avoid a second pass. Invalid UTF-8, longer strings and floats go
+through ext/json. This optimization does not change serializer flags.
+
+AArch64 builds with NEON scan printable ASCII up to 256 bytes in 16-byte blocks.
+On little-endian AArch64, a second scan can copy spans of ASCII with up to 32
+escapes for strings of 64 to 4096 bytes. Compile with VIEW_NO_NEON to test the
+portable implementation.
+
+Direct mapping and streaming share a four-entry FIFO cache per PHP request.
+Each entry holds metadata for at most 128 fields with up to 4096 bytes of
+encoded keys. Class identity, field order, actual value types and object
+eligibility are checked on every call. An unsupported value still declines
+the entire operation. The cache holds no source instances or response data.
+Entries are released at PHP request shutdown. A long-running worker can serve
+multiple HTTP requests during that lifetime. No pointer crosses the PHP
+request boundary. A one-off mapping pays the initial preparation cost.
+
+## Flat row encoding
+
+The internal chamger_orchestra_view_try_rows function accepts a non-empty batch,
+a schema of up to 128 exact scalar types, the row format and two framing flags.
+The bundle checks numeric column metadata against the ordered aliases. Named
+rows use exact keys. The native encoder rejects mismatches, references and
+invalid values before returning any fragment. PHP handles declined batches and
+reports errors. No cursor, database connection or row survives the call.
+
+## PDO pages
+
+ViewBundle's `JsonRowProjection::pdoResponse()` reads the full result by default
+and closes the cursor. The caller can set an explicit `maxRows` guard.
+The native encoder reads the ordered aliases from
+PDO's statement metadata, calls `fetch(PDO::FETCH_LAZY)` and accesses scalar
+columns through the PDORow dimension handler. It appends to a single JSON
+buffer without retaining a PHP array for each row. The SQL query still needs
+a LIMIT and the driver may buffer results.
+
+The fast path requires a standard PDOStatement, available metadata, no bound
+output columns and up to 128 projected fields. Unsupported statements fall
+back before the first fetch. Once reading starts, errors propagate without a
+retry. Builds without PDO headers or compiled with `-DVIEW_NO_PDO` use PHP
+for cursor handling. The extension does not call private driver methods.
 
 ## Build and test
 
-Use the phpize, php-config and PHP CLI from the same PHP 8.6 installation.
+Use the phpize, php-config and PHP CLI from the same PHP 8.5 or 8.6 installation.
 A C compiler, make and autoconf are required. From the extension root (in ViewBundle, change to
 `ext/chamger_orchestra_view` first), build outside the source tree.
 
@@ -53,7 +140,7 @@ inherits the original `BindView` constructor, the C helper reuses property
 offsets to construct the remaining rows. A custom constructor, destructor,
 lazy object, reference or incompatible field causes a fallback. Partial lists
 are discarded. Generators and callable mappings keep their normal semantics.
-The extension stores no class or instance pointers between calls.
+The batch binder retains no source or target instances after the call.
 
 ## Scalar projection and HTTP responses
 
@@ -95,7 +182,7 @@ services. Views without this marker retain the standard serializer.
   to the serializer's normal error handling. Empty lists use Symfony as well.
 
 For benchmarking, separate binding, normalization, JSON and the full response.
-Compare with and without JIT. The module is experimental and optional.
+Compare with and without JIT. Measure with and without the module under the same workload.
 
 ## Projected collections and nested views
 
